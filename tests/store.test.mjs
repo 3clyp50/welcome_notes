@@ -34,7 +34,7 @@ async function setup() {
     innerWidth: 1200, innerHeight: 800, window, document, sessionStorage: storage, localStorage: storage,
     requestAnimationFrame: callback => callback(),
     createStore: (_, model) => model, getStore: name => name === 'chats' ? chats : {}, getModalStack: () => [],
-    toastFrontendError: message => errors.push(message), toastFrontendWarning: message => warnings.push(message),
+    notifications: { frontendNotification: ({ type, message }) => (type === 'error' ? errors : warnings).push(message) },
     fetchApi: async (url, options) => {
       assert.equal(url, '/api/plugins/welcome_notes/notes');
       const payload = JSON.parse(options.body); calls.push(payload);
@@ -257,5 +257,16 @@ test('a missed release cannot resize a note on subsequent mouse hover', async ()
   t.store.moveGesture({ ...event, buttons: 0, clientX: 50, clientY: 50 });
   assert.equal(t.store.gesture, null); assert.equal(note.width, 322); assert.equal(note.height, 310);
   await t.store.flush(note); assert.equal(t.rows.get(note.id).width, 322);
+  t.cleanup();
+});
+
+test('a reload that fails while the server is away shows no toast', async () => {
+  const t = await setup();
+  const loud = console.error; console.error = () => {};
+  t.next(() => { throw new TypeError('Failed to fetch'); });
+  await t.store.reload();
+  console.error = loud;
+  assert.deepEqual(t.errors, []);
+  assert.equal(t.store.loading, false);
   t.cleanup();
 });

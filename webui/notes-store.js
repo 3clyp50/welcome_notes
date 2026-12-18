@@ -1,12 +1,16 @@
 import { createStore, getStore } from '/js/AlpineStore.js';
 import { fetchApi } from '/js/api.js';
 import { getModalStack } from '/js/modals.js';
-import { toastFrontendError, toastFrontendWarning } from '/components/notifications/notification-store.js';
+import { store as notifications } from '/components/notifications/notification-store.js';
 import { DEFAULT_SHORTCUT, snapshot, title, parseShortcut, matchesShortcut, shortcutFromEvent, shortcutLabel, fitRect, gestureRect, THEMES, PASTELS, appearance, themeStyle, newNoteColor } from '/plugins/welcome_notes/webui/notes-ui.js';
 
 const ID = 'welcome_notes.list', DRAFTS = 'welcomeNotes.drafts';
 const cache = new Map(), work = new Map();
 let owner, listeners, loadToken = 0;
+
+const toast = (type, message) => notifications.frontendNotification({
+  type, message, title: 'Notes', displayTime: type === 'error' ? 8 : 5, copyable: false,
+});
 
 async function request(data, keepalive = false) {
   const response = await fetchApi('/api/plugins/welcome_notes/notes', {
@@ -111,7 +115,7 @@ export const store = createStore('welcomeNotes', {
       }
       this.ready = true;
       this.flushAll();
-    } catch (error) { if (token === loadToken) toastFrontendError(error.message, 'Notes'); }
+    } catch (error) { console.error('Could not load notes', error); }
     finally { if (token === loadToken) this.loading = false; }
   },
   welcomeMount() {
@@ -211,7 +215,7 @@ export const store = createStore('welcomeNotes', {
         const note = { ...snapshot(draft), updated: Date.now() / 1000 };
         cache.set(note.id, note); work.set(note.id, { note, dirty: true, saving: null, failed: false, timer: null });
       }
-    } catch (error) { toastFrontendError('Could not restore unsaved notes.', 'Notes'); }
+    } catch (error) { toast('error', 'Could not restore unsaved notes.'); }
   },
   async flush(note, keepalive = false) {
     const state = work.get(note.id);
@@ -244,11 +248,11 @@ export const store = createStore('welcomeNotes', {
           if (this.peekId === oldId) this.peekId = note.id;
           if (error.note && this.belongs(error.note)) this.notes.push(error.note);
           state.dirty = true;
-          toastFrontendWarning('A newer edit exists. Keeping your changes in a separate note.', 'Notes');
+          toast('warning', 'A newer edit exists. Keeping your changes in a separate note.');
         }
       } else {
         state.dirty = true; state.failed = true; note.saveFailed = true;
-        toastFrontendError(error.status === 400 ? error.message : 'Could not save this note. Try again when you’re connected.', 'Notes');
+        toast('error', error.status === 400 ? error.message : 'Could not save this note. Try again when you’re connected.');
       }
     } finally { state.saving = null; this.writeDrafts(); }
     return state.dirty && !state.failed ? this.flush(note, keepalive) : !state.failed;
@@ -267,7 +271,7 @@ export const store = createStore('welcomeNotes', {
       this.writeDrafts();
       void this.reload();
     } catch (error) {
-      toastFrontendError(error.status === 409 ? 'This note changed. Review it before deleting.' : 'Could not delete this note.', 'Notes');
+      toast('error', error.status === 409 ? 'This note changed. Review it before deleting.' : 'Could not delete this note.');
       if (error.status === 409) void this.reload();
     } finally { note.deleting = false; }
   },
